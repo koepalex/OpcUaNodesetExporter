@@ -12,6 +12,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OpcUaClient> _logger;
     private readonly ApplicationConfiguration _configuration;
+    private readonly ClientChannelManager _channelManager;
     private readonly int _retryCount;
     private readonly TimeSpan _retryDelay;
     private readonly int _keepAliveFailureThreshold;
@@ -24,6 +25,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
     internal OpcUaClient(
         ISession session,
         ApplicationConfiguration configuration,
+        ClientChannelManager channelManager,
         ILoggerFactory loggerFactory,
         int retryCount,
         TimeSpan retryDelay,
@@ -31,6 +33,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _channelManager = channelManager ?? throw new ArgumentNullException(nameof(channelManager));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _logger = loggerFactory.CreateLogger<OpcUaClient>();
         _retryCount = retryCount;
@@ -290,6 +293,8 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         }
 
         _session?.Dispose();
+        await _channelManager.DisposeAsync().ConfigureAwait(false);
+        (_configuration.CertificateManager as IDisposable)?.Dispose();
 
         GC.SuppressFinalize(this);
     }
@@ -308,9 +313,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         {
             try
             {
-#pragma warning disable CS0618 // Use CloseAsync instead
-                _session.Close();
-#pragma warning restore CS0618
+                _session.CloseAsync().GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -319,6 +322,8 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         }
 
         _session?.Dispose();
+        _channelManager.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        (_configuration.CertificateManager as IDisposable)?.Dispose();
 
         GC.SuppressFinalize(this);
     }

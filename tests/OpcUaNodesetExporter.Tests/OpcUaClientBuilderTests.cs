@@ -1,9 +1,26 @@
 using OpcUaNodesetExporter.OpcUa;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Logging.Abstractions;
+using Opc.Ua;
 
 namespace OpcUaNodesetExporter.Tests;
 
 public class OpcUaClientBuilderTests
 {
+    [Fact]
+    public async Task CertificateAuthentication_CreatesIdentityFromSuppliedPrivateKey()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var builder = OpcUaClientBuilder.Create(NullLoggerFactory.Instance).WithCertificateAuthentication(certificate);
+
+        var identity = await builder.CreateUserIdentityAsync(CancellationToken.None);
+
+        Assert.Equal(UserTokenType.Certificate, identity.TokenType);
+    }
+
     [Fact]
     public void GetEffectiveSessionEndpointUrl_RewritesAuthority_WhenServerAdvertisesInternalEndpoint()
     {

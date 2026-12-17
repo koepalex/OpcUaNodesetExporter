@@ -186,9 +186,15 @@ opcua-nodeset-export -e opc.tcp://localhost:4840 \
 
 ### Authentication
 
+For username authentication, use a server endpoint that encrypts the password.
+The OPC UA stack rejects an unencrypted username token unless the channel uses
+`SignAndEncrypt`.
+
 ```bash
 # Username and password
 opcua-nodeset-export -e opc.tcp://localhost:4840 \
+  --security-mode SignAndEncrypt \
+  --security-policy Basic256Sha256 \
   --auth-mode UserName \
   --username admin \
   --password secret
