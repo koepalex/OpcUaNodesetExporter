@@ -515,7 +515,7 @@ public class OpcUaClientBuilder
                requestedEndpointUrl.Port == discoveredEndpointUri.Port;
     }
 
-    private async Task<UserIdentity> CreateUserIdentityAsync(CancellationToken cancellationToken)
+    internal async Task<UserIdentity> CreateUserIdentityAsync(CancellationToken cancellationToken)
     {
         return _authMode switch
         {
@@ -524,7 +524,7 @@ public class OpcUaClientBuilder
             AuthenticationMode.Certificate => _clientCertificate != null
                 ? await UserIdentity.CreateAsync(
                     new CertificateIdentifier { Thumbprint = _clientCertificate.Thumbprint },
-                    null, new SuppliedCertificateProvider(_clientCertificate), cancellationToken).ConfigureAwait(false)
+                    new CertificatePasswordProvider(), new SuppliedCertificateProvider(_clientCertificate), cancellationToken).ConfigureAwait(false)
                 : throw new InvalidOperationException("Certificate is required for certificate authentication."),
             _ => new UserIdentity()
         };
