@@ -120,11 +120,22 @@ public class CertificateManager
         string applicationName,
         string applicationUri)
     {
+        var subjectName = $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}";
         foreach (var path in Directory.EnumerateFiles(OwnPrivatePath, "*.pfx"))
         {
-            var existingCert = X509CertificateLoader.LoadPkcs12FromFile(
-                path, null, X509KeyStorageFlags.Exportable);
-            if (existingCert.Subject == $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}")
+            X509Certificate2 existingCert;
+            try
+            {
+                existingCert = X509CertificateLoader.LoadPkcs12FromFile(
+                    path, null, X509KeyStorageFlags.Exportable);
+            }
+            catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Skipping unreadable application certificate: {Path}", path);
+                continue;
+            }
+
+            if (existingCert.HasPrivateKey && existingCert.Subject == subjectName)
             {
                 _logger.LogDebug("Found existing application certificate: {Thumbprint}", existingCert.Thumbprint);
                 return existingCert;
@@ -138,7 +149,7 @@ public class CertificateManager
         using var createdCertificate = DefaultCertificateFactory.Instance.CreateApplicationCertificate(
             applicationUri,
             applicationName,
-            $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}",
+            subjectName,
             Array.Empty<string>())
             .SetNotBefore(DateTime.UtcNow.AddDays(-1))
             .SetNotAfter(DateTime.UtcNow.AddYears(5))
@@ -172,7 +183,9 @@ public class CertificateManager
         if (certificate.HasPrivateKey)
         {
             var pfxPath = Path.Combine(OwnPrivatePath, $"{thumbprint}.pfx");
+            var temporaryPath = Path.Combine(OwnPrivatePath, $"{Guid.NewGuid():N}.tmp");
             var pfxBytes = certificate.Export(X509ContentType.Pfx);
+            var ownsTemporaryFile = false;
             try
             {
                 var options = new FileStreamOptions
@@ -185,12 +198,29 @@ public class CertificateManager
                 {
                     options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
                 }
-                await using var stream = new FileStream(pfxPath, options);
-                await stream.WriteAsync(pfxBytes).ConfigureAwait(false);
+                await using (var stream = new FileStream(temporaryPath, options))
+                {
+                    ownsTemporaryFile = true;
+                    await stream.WriteAsync(pfxBytes).ConfigureAwait(false);
+                }
+
+                File.Move(temporaryPath, pfxPath);
+                ownsTemporaryFile = false;
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(pfxBytes);
+                if (ownsTemporaryFile)
+                {
+                    try
+                    {
+                        File.Delete(temporaryPath);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _logger.LogWarning(ex, "Could not remove temporary private key file: {Path}", temporaryPath);
+                    }
+                }
             }
             _logger.LogDebug("Saved private key to: {Path}", pfxPath);
         }

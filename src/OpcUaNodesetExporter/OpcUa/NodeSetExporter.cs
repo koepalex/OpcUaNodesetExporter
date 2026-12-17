@@ -1412,6 +1412,8 @@ public class NodeSetExporter
             if (v == null) return null;
             switch (v)
             {
+                case Variant nested:
+                    return ConvertVariantToJsonFriendly(nested);
                 case string:
                 case bool:
                 case sbyte or byte:
@@ -1432,6 +1434,8 @@ public class NodeSetExporter
                     return uuid.ToString();
                 case byte[] bytes:
                     return Convert.ToBase64String(bytes);
+                case ByteString bytes:
+                    return bytes.IsNull ? null : Convert.ToBase64String(bytes.Span);
                 case System.Xml.XmlElement xe:
                     return xe.OuterXml;
                 case LocalizedText lt:

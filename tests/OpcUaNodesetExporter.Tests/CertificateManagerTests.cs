@@ -54,4 +54,29 @@ public class CertificateManagerTests
             }
         }
     }
+
+    [Fact]
+    public async Task GetOrCreateApplicationCertificate_RecoversFromIncompletePfx()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "opcua-cert-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var manager = new CertificateManager(NullLogger<CertificateManager>.Instance, root);
+            File.WriteAllBytes(Path.Combine(manager.OwnPrivatePath, "incomplete.pfx"), []);
+
+            using var first = await manager.GetOrCreateApplicationCertificateAsync("TestClient", "urn:test:client");
+            using var second = await manager.GetOrCreateApplicationCertificateAsync("TestClient", "urn:test:client");
+
+            Assert.True(first.HasPrivateKey);
+            Assert.True(second.HasPrivateKey);
+            Assert.Equal(first.Thumbprint, second.Thumbprint);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
 }

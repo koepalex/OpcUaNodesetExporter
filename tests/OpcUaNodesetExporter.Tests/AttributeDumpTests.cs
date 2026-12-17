@@ -71,6 +71,20 @@ public class AttributeDumpTests
         Assert.Equal(Convert.ToBase64String(bytes), dump.Value);
     }
 
+    [Theory]
+    [InlineData(new byte[] { 0x01, 0x02, 0x03 }, "AQID")]
+    [InlineData(new byte[] { }, "")]
+    [InlineData(null, null)]
+    public void FromDataValue_ByteString_PreservesBase64AndNull(byte[]? bytes, string? expected)
+    {
+        ByteString value = bytes == null ? default : new ByteString(bytes);
+        var dv = new DataValue(new Variant(value));
+
+        var dump = NodeSetExporter.AttributeDump.FromDataValue(dv);
+
+        Assert.Equal(expected, dump.Value);
+    }
+
     [Fact]
     public void FromDataValue_Array_ConvertsElementWise()
     {
@@ -80,6 +94,18 @@ public class AttributeDumpTests
 
         var items = Assert.IsType<List<object?>>(dump.Value);
         Assert.Equal(new object?[] { 1, 2, 3 }, items);
+    }
+
+    [Fact]
+    public void FromDataValue_VariantArray_PreservesElementTypes()
+    {
+        var values = new Variant[] { new(42), new("hello"), Variant.Null };
+        var dv = new DataValue(new Variant(values));
+
+        var dump = NodeSetExporter.AttributeDump.FromDataValue(dv);
+
+        var items = Assert.IsType<List<object?>>(dump.Value);
+        Assert.Equal(new object?[] { 42, "hello", null }, items);
     }
 
     [Fact]
