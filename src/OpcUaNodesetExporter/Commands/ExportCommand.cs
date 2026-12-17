@@ -284,7 +284,7 @@ public class ExportCommand : RootCommand
             }
             else if (!string.IsNullOrEmpty(certificatePath))
             {
-                var certManager = new CertificateManager(loggerFactory.CreateLogger<CertificateManager>());
+                var certManager = new OpcUa.CertificateManager(loggerFactory.CreateLogger<OpcUa.CertificateManager>());
                 certificate = certManager.LoadCertificateFromFile(certificatePath, certificatePassword);
             }
 

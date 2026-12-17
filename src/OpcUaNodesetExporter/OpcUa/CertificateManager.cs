@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
+using Opc.Ua.Security.Certificates;
 
 namespace OpcUaNodesetExporter.OpcUa;
 
@@ -118,33 +119,31 @@ public class CertificateManager
         string applicationName,
         string applicationUri)
     {
-        var certificateIdentifier = new CertificateIdentifier
+        foreach (var path in Directory.EnumerateFiles(OwnPrivatePath, "*.pfx"))
         {
-            StoreType = CertificateStoreType.Directory,
-            StorePath = OwnCertsPath,
-            SubjectName = $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}"
-        };
-
-        // Try to find existing certificate
-        var existingCert = await certificateIdentifier.FindAsync().ConfigureAwait(false);
-        if (existingCert != null)
-        {
-            _logger.LogDebug("Found existing application certificate: {Thumbprint}", existingCert.Thumbprint);
-            return existingCert;
+            var existingCert = X509CertificateLoader.LoadPkcs12FromFile(
+                path, null, X509KeyStorageFlags.Exportable);
+            if (existingCert.Subject == $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}")
+            {
+                _logger.LogDebug("Found existing application certificate: {Thumbprint}", existingCert.Thumbprint);
+                return existingCert;
+            }
+            existingCert.Dispose();
         }
 
         // Create new self-signed certificate
         _logger.LogInformation("Creating new self-signed application certificate for {ApplicationName}", applicationName);
 
-        var certificate = CertificateFactory.CreateCertificate(
+        using var createdCertificate = DefaultCertificateFactory.Instance.CreateApplicationCertificate(
             applicationUri,
             applicationName,
             $"CN={applicationName}, O=OpcUaNodesetExporter, DC={Environment.MachineName}",
-            null)
+            Array.Empty<string>())
             .SetNotBefore(DateTime.UtcNow.AddDays(-1))
             .SetNotAfter(DateTime.UtcNow.AddYears(5))
             .SetRSAKeySize(2048)
             .CreateForRSA();
+        var certificate = createdCertificate.AsX509Certificate2();
 
         // Save to directory store
         await SaveCertificateToStoreAsync(certificate).ConfigureAwait(false);
@@ -173,7 +172,18 @@ public class CertificateManager
         {
             var pfxPath = Path.Combine(OwnPrivatePath, $"{thumbprint}.pfx");
             var pfxBytes = certificate.Export(X509ContentType.Pfx);
-            await File.WriteAllBytesAsync(pfxPath, pfxBytes).ConfigureAwait(false);
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+            await using var stream = new FileStream(pfxPath, options);
+            await stream.WriteAsync(pfxBytes).ConfigureAwait(false);
             _logger.LogDebug("Saved private key to: {Path}", pfxPath);
         }
     }
@@ -208,7 +218,7 @@ public class CertificateManager
                 StoreType = CertificateStoreType.Directory,
                 StorePath = RejectedCertsPath
             },
-            AutoAcceptUntrustedCertificates = true,
+            AutoAcceptUntrustedCertificates = false,
             RejectSHA1SignedCertificates = false,
             MinimumCertificateKeySize = 1024
         };

@@ -97,7 +97,7 @@ public class AttributeDumpTests
     {
         // ExtensionObject without an explicit JSON representation should be
         // serialised as a string so the diagnostic file stays JSON-valid.
-        var ext = new ExtensionObject(ObjectIds.Server, new byte[] { 0x10 });
+        var ext = new ExtensionObject(ObjectIds.Server, (ByteString)new byte[] { 0x10 });
         var dv = new DataValue(new Variant(ext));
 
         var dump = NodeSetExporter.AttributeDump.FromDataValue(dv);

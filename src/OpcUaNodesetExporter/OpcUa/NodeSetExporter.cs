@@ -204,8 +204,8 @@ public class NodeSetExporter
         {
             var stopwatch = Stopwatch.StartNew();
             var nodeDictionary = new Dictionary<ExpandedNodeId, INode>();
-            var references = new NodeIdCollection { ReferenceTypeIds.HierarchicalReferences };
-            var nodesToBrowse = new ExpandedNodeIdCollection { startNodeId };
+            var references = new List<NodeId> { ReferenceTypeIds.HierarchicalReferences };
+            var nodesToBrowse = new List<ExpandedNodeId> { startNodeId };
 
             session.NodeCache.Clear();
             await FetchReferenceIdTypesAsync(session, ct).ConfigureAwait(false);
@@ -229,7 +229,7 @@ public class NodeSetExporter
                 var response = await session.NodeCache.FindReferencesAsync(
                     nodesToBrowse, references, false, true, ct).ConfigureAwait(false);
 
-                var nextNodesToBrowse = new ExpandedNodeIdCollection();
+                var nextNodesToBrowse = new List<ExpandedNodeId>();
                 int duplicates = 0;
 
                 foreach (var node in response)
@@ -312,7 +312,7 @@ public class NodeSetExporter
             foreach (var node in subtreeNodes)
             {
                 var typeDefId = node.TypeDefinitionId;
-                if (!NodeId.IsNull(typeDefId) && typeDefId.NamespaceIndex == targetNamespaceIndex)
+                if (!typeDefId.IsNull && typeDefId.NamespaceIndex == targetNamespaceIndex)
                 {
                     typeDefIdsToResolve.Add(typeDefId);
                 }
@@ -405,11 +405,11 @@ public class NodeSetExporter
     {
         await _client.ExecuteWithRetryAsync(async (session, ct) =>
         {
-            var complexTypeSystem = new ComplexTypeSystem(session);
+            using var complexTypeSystem = ComplexTypeSystem.Create(session, session.MessageContext.Telemetry);
             await complexTypeSystem.LoadAsync(ct: ct).ConfigureAwait(false);
 
             _logger.LogInformation("Loaded {Count} custom types from server.",
-                complexTypeSystem.GetDefinedTypes().Length);
+                complexTypeSystem.GetDefinedTypes().Count);
 
             if (_verbose)
             {
@@ -430,8 +430,8 @@ public class NodeSetExporter
         {
             var stopwatch = Stopwatch.StartNew();
             var nodeDictionary = new Dictionary<ExpandedNodeId, INode>();
-            var references = new NodeIdCollection { ReferenceTypeIds.HierarchicalReferences };
-            var nodesToBrowse = new ExpandedNodeIdCollection { ObjectIds.RootFolder };
+            var references = new List<NodeId> { ReferenceTypeIds.HierarchicalReferences };
+            var nodesToBrowse = new List<ExpandedNodeId> { ObjectIds.RootFolder };
 
             // Clear NodeCache to fetch fresh data
             session.NodeCache.Clear();
@@ -449,7 +449,7 @@ public class NodeSetExporter
                 var response = await session.NodeCache.FindReferencesAsync(
                     nodesToBrowse, references, false, true, ct).ConfigureAwait(false);
 
-                var nextNodesToBrowse = new ExpandedNodeIdCollection();
+                var nextNodesToBrowse = new List<ExpandedNodeId>();
                 int duplicates = 0;
                 int leafNodes = 0;
 
@@ -767,7 +767,7 @@ public class NodeSetExporter
                 }
 
                 var nodeId = ExpandedNodeId.ToNodeId(node.NodeId, session.NamespaceUris);
-                if (nodeId == null)
+                if (nodeId.IsNull)
                 {
                     continue;
                 }
@@ -803,7 +803,7 @@ public class NodeSetExporter
                 ct.ThrowIfCancellationRequested();
                 int take = Math.Min(chunkSize, requests.Count - offset);
 
-                var nodesToRead = new ReadValueIdCollection(take);
+                var nodesToRead = new List<ReadValueId>(take);
                 for (int i = 0; i < take; i++)
                 {
                     nodesToRead.Add(new ReadValueId
@@ -813,16 +813,15 @@ public class NodeSetExporter
                     });
                 }
 
-                ReadResponse? response = null;
+                DataValue[]? values = null;
                 try
                 {
-                    response = await session.ReadAsync(
-                        requestHeader: null,
-                        maxAge: 0,
-                        timestampsToReturn: TimestampsToReturn.Neither,
-                        nodesToRead: nodesToRead,
-                        ct: ct).ConfigureAwait(false);
+                    values = await ReadAttributeBatchAsync(
+                        async (batch, token) => (await session.ReadAsync(
+                            null, 0, TimestampsToReturn.Neither, batch, token).ConfigureAwait(false)).Results.ToArray() ?? [],
+                        nodesToRead.ToArray(), ct).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex,
@@ -839,13 +838,13 @@ public class NodeSetExporter
                     }
 
                     DataValue dv;
-                    if (response != null && i < response.Results.Count && response.Results[i] != null)
+                    if (values != null && i < values.Length)
                     {
-                        dv = response.Results[i];
+                        dv = values[i];
                     }
                     else
                     {
-                        dv = new DataValue(StatusCodes.BadCommunicationError);
+                        dv = DataValue.FromStatusCode(StatusCodes.BadCommunicationError);
                     }
 
                     if (StatusCode.IsBad(dv.StatusCode))
@@ -1026,8 +1025,8 @@ public class NodeSetExporter
                 break;
             case Attributes.ArrayDimensions:
                 vn.ArrayDimensions = isGood && raw is uint[] dims
-                    ? new UInt32Collection(dims)
-                    : new UInt32Collection();
+                    ? dims
+                    : Array.Empty<uint>();
                 break;
             case Attributes.AccessLevel:
                 vn.AccessLevel = isGood && raw is byte al ? al : (byte)0;
@@ -1072,8 +1071,8 @@ public class NodeSetExporter
                 break;
             case Attributes.ArrayDimensions:
                 vtn.ArrayDimensions = isGood && raw is uint[] dims
-                    ? new UInt32Collection(dims)
-                    : new UInt32Collection();
+                    ? dims
+                    : Array.Empty<uint>();
                 break;
             case Attributes.IsAbstract:
                 if (isGood && raw is bool abs)
@@ -1138,7 +1137,7 @@ public class NodeSetExporter
             {
                 var node = relevantNodes[ni];
                 var nodeId = ExpandedNodeId.ToNodeId(node.NodeId, session.NamespaceUris);
-                if (nodeId == null)
+                if (nodeId.IsNull)
                 {
                     continue;
                 }
@@ -1168,19 +1167,17 @@ public class NodeSetExporter
                 ct.ThrowIfCancellationRequested();
                 int take = Math.Min(chunkSize, flat.Count - offset);
 
-                var nodesToRead = new ReadValueIdCollection(
-                    flat.Skip(offset).Take(take).Select(t => t.Rvid));
+                var nodesToRead = flat.Skip(offset).Take(take).Select(t => t.Rvid).ToList();
 
-                ReadResponse? response = null;
+                DataValue[]? values = null;
                 try
                 {
-                    response = await session.ReadAsync(
-                        requestHeader: null,
-                        maxAge: 0,
-                        timestampsToReturn: TimestampsToReturn.Neither,
-                        nodesToRead: nodesToRead,
-                        ct: ct).ConfigureAwait(false);
+                    values = await ReadAttributeBatchAsync(
+                        async (batch, token) => (await session.ReadAsync(
+                            null, 0, TimestampsToReturn.Neither, batch, token).ConfigureAwait(false)).Results.ToArray() ?? [],
+                        nodesToRead.ToArray(), ct).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex,
@@ -1190,14 +1187,15 @@ public class NodeSetExporter
 
                 for (int i = 0; i < take; i++)
                 {
-                    if (response != null && i < response.Results.Count)
+                    if (values != null && i < values.Length)
                     {
-                        allValues[offset + i] = response.Results[i];
+                        allValues[offset + i] = values[i];
                     }
                     else
                     {
-                        allValues[offset + i] = new DataValue(StatusCodes.BadCommunicationError);
+                        allValues[offset + i] = DataValue.FromStatusCode(StatusCodes.BadCommunicationError);
                     }
+
                 }
             }
 
@@ -1210,8 +1208,8 @@ public class NodeSetExporter
                 nodeDumps.Add(new NodeAttributeDump
                 {
                     NodeId = node.NodeId.ToString() ?? string.Empty,
-                    BrowseName = node.BrowseName?.ToString() ?? string.Empty,
-                    DisplayName = node.DisplayName?.Text ?? string.Empty,
+                    BrowseName = node.BrowseName.ToString() ?? string.Empty,
+                    DisplayName = node.DisplayName.Text ?? string.Empty,
                     NodeClass = node.NodeClass.ToString(),
                     Attributes = attrs,
                 });
@@ -1220,7 +1218,7 @@ public class NodeSetExporter
             for (int i = 0; i < flat.Count; i++)
             {
                 var (nodeIndex, _, name, _) = flat[i];
-                var dv = allValues[i] ?? new DataValue(StatusCodes.BadNoData);
+                var dv = allValues[i];
                 nodeDumps[nodeIndex].Attributes[name] = AttributeDump.FromDataValue(dv);
             }
 
@@ -1242,6 +1240,40 @@ public class NodeSetExporter
 
         _logger.LogInformation("Attribute diagnostic written for {Count} nodes -> {Path}",
             dump.Nodes.Count, sidecarPath);
+    }
+
+    internal static async Task<DataValue[]> ReadAttributeBatchAsync(
+        Func<ReadValueId[], CancellationToken, Task<DataValue[]>> read,
+        ReadValueId[] nodes,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var results = await read(nodes, cancellationToken).ConfigureAwait(false);
+            if (results.Length == nodes.Length)
+            {
+                return results;
+            }
+
+            var normalized = new DataValue[nodes.Length];
+            Array.Fill(normalized, DataValue.FromStatusCode(StatusCodes.BadCommunicationError));
+            Array.Copy(results, normalized, Math.Min(results.Length, normalized.Length));
+            return normalized;
+        }
+        catch (ServiceResultException ex) when (
+            ex.StatusCode == StatusCodes.BadEncodingError ||
+            ex.StatusCode == StatusCodes.BadEncodingLimitsExceeded)
+        {
+            if (nodes.Length <= 1)
+            {
+                return [DataValue.FromStatusCode(ex.StatusCode)];
+            }
+
+            var middle = nodes.Length / 2;
+            var first = await ReadAttributeBatchAsync(read, nodes[..middle], cancellationToken).ConfigureAwait(false);
+            var second = await ReadAttributeBatchAsync(read, nodes[middle..], cancellationToken).ConfigureAwait(false);
+            return [.. first, .. second];
+        }
     }
 
     /// <summary>
@@ -1350,7 +1382,7 @@ public class NodeSetExporter
         {
             var value = ConvertVariantToJsonFriendly(dv.WrappedValue);
 
-            string symbolic = global::Opc.Ua.StatusCodes.GetBrowseName(dv.StatusCode.Code);
+            string? symbolic = dv.StatusCode.SymbolicId;
             if (string.IsNullOrEmpty(symbolic) || symbolic == dv.StatusCode.Code.ToString())
             {
                 symbolic = $"0x{dv.StatusCode.Code:X8}";
@@ -1394,7 +1426,7 @@ public class NodeSetExporter
                     return uuid.ToString();
                 case byte[] bytes:
                     return Convert.ToBase64String(bytes);
-                case XmlElement xe:
+                case System.Xml.XmlElement xe:
                     return xe.OuterXml;
                 case LocalizedText lt:
                     return lt.Text;
