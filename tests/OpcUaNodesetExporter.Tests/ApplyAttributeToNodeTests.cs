@@ -34,7 +34,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.ValueRank,
-            new DataValue(StatusCodes.BadAttributeIdInvalid));
+            DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid));
 
         // -1 (Scalar) is the NodeSet2 XML schema default — the SDK exporter
         // omits the attribute entirely when it equals -1.
@@ -49,7 +49,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.MinimumSamplingInterval,
-            new DataValue(StatusCodes.BadNotReadable));
+            DataValue.FromStatusCode(StatusCodes.BadNotReadable));
 
         Assert.Equal(0d, node.MinimumSamplingInterval);
     }
@@ -77,7 +77,7 @@ public class ApplyAttributeToNodeTests
             Attributes.Value,
             new DataValue(new Variant(42)));
 
-        Assert.Equal(42, node.Value.Value);
+        Assert.Equal(42, node.Value.AsBoxedObject());
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.AccessLevel,
-            new DataValue(StatusCodes.BadAttributeIdInvalid));
+            DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid));
 
         Assert.Equal((byte)0, node.AccessLevel);
     }
@@ -101,7 +101,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.Historizing,
-            new DataValue(StatusCodes.BadAttributeIdInvalid));
+            DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid));
 
         Assert.False(node.Historizing);
     }
@@ -114,7 +114,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.ValueRank,
-            new DataValue(StatusCodes.BadAttributeIdInvalid));
+            DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid));
 
         Assert.Equal(ValueRanks.Scalar, node.ValueRank);
     }
@@ -129,7 +129,7 @@ public class ApplyAttributeToNodeTests
             Attributes.Value,
             new DataValue(new Variant("hello")));
 
-        Assert.Equal("hello", node.Value.Value);
+        Assert.Equal("hello", node.Value.AsBoxedObject());
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class ApplyAttributeToNodeTests
         NodeSetExporter.ApplyAttributeToNode(
             node,
             Attributes.EventNotifier,
-            new DataValue(StatusCodes.BadAttributeIdInvalid));
+            DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid));
 
         Assert.Equal((byte)0, node.EventNotifier);
     }

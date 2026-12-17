@@ -164,7 +164,8 @@ public class NodeSetExporter
 
         // Generate output file name from the start node
         var session = _client.Session;
-        string namespaceUri = session.NamespaceUris.GetString(startNamespaceIndex);
+        string namespaceUri = session.NamespaceUris.GetString(startNamespaceIndex)
+            ?? throw new InvalidOperationException($"Namespace index {startNamespaceIndex} is not registered.");
         string fileName = CreateSafeFileName(namespaceUri, startNamespaceIndex);
         string filePath = Path.Combine(outputDirectory, fileName);
 
@@ -567,7 +568,7 @@ public class NodeSetExporter
             .GroupBy(node => node.NodeId.NamespaceIndex)
             .Where(group =>
             {
-                string namespaceUri = session.NamespaceUris.GetString(group.Key);
+                string? namespaceUri = session.NamespaceUris.GetString(group.Key);
                 // Exclude OPC Foundation companion specifications
                 return !string.IsNullOrEmpty(namespaceUri) &&
                     !namespaceUri.StartsWith("http://opcfoundation.org/UA/", StringComparison.OrdinalIgnoreCase);
@@ -585,7 +586,8 @@ public class NodeSetExporter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            string namespaceUri = session.NamespaceUris.GetString(kvp.Key);
+            string namespaceUri = session.NamespaceUris.GetString(kvp.Key)
+                ?? throw new InvalidOperationException($"Namespace index {kvp.Key} is not registered.");
             string fileName = CreateSafeFileName(namespaceUri, kvp.Key);
             string filePath = Path.Combine(outputDirectory, fileName);
 
@@ -751,7 +753,9 @@ public class NodeSetExporter
 
             // Determine read chunk size from the server's reported operation limits.
             uint maxNodesPerRead = session.OperationLimits?.MaxNodesPerRead ?? 0;
-            int chunkSize = maxNodesPerRead > 0 ? (int)maxNodesPerRead : (int)DefaultMaxNodesPerRead;
+            int chunkSize = (int)(maxNodesPerRead > 0
+                ? Math.Min(maxNodesPerRead, DefaultMaxNodesPerRead)
+                : DefaultMaxNodesPerRead);
 
             // Build the flat (NodeId, AttributeId, target node) request list.
             // We assign attribute values onto the existing cached node instance
@@ -852,7 +856,7 @@ public class NodeSetExporter
                         unreadable++;
                     }
                     else if (req.AttributeId == Attributes.ValueRank
-                        && dv.WrappedValue.Value is int vrCheck
+                        && dv.WrappedValue.AsBoxedObject(Variant.BoxingBehavior.Legacy) is int vrCheck
                         && vrCheck == ValueRanks.Any)
                     {
                         // Helps the user distinguish "hydration didn't run" from
@@ -888,7 +892,7 @@ public class NodeSetExporter
     internal static void ApplyAttributeToNode(Node node, uint attributeId, DataValue dv)
     {
         bool isGood = !StatusCode.IsBad(dv.StatusCode);
-        object? raw = dv.WrappedValue.Value;
+        object? raw = dv.WrappedValue.AsBoxedObject(Variant.BoxingBehavior.Legacy);
 
         // Common attributes (any node class).
         switch (attributeId)
@@ -1126,7 +1130,9 @@ public class NodeSetExporter
         var dump = await _client.ExecuteWithRetryAsync(async (session, ct) =>
         {
             uint maxNodesPerRead = session.OperationLimits?.MaxNodesPerRead ?? 0;
-            int chunkSize = maxNodesPerRead > 0 ? (int)maxNodesPerRead : (int)DefaultMaxNodesPerRead;
+            int chunkSize = (int)(maxNodesPerRead > 0
+                ? Math.Min(maxNodesPerRead, DefaultMaxNodesPerRead)
+                : DefaultMaxNodesPerRead);
 
             // Build (node, attribute id) requests, tagged with which node /
             // attribute they map back to.
@@ -1398,12 +1404,12 @@ public class NodeSetExporter
 
         private static object? ConvertVariantToJsonFriendly(Variant variant)
         {
-            if (variant.Value == null || variant == Variant.Null)
-            {
-                return null;
-            }
+            return ConvertValueToJsonFriendly(variant.AsBoxedObject(Variant.BoxingBehavior.Legacy));
+        }
 
-            var v = variant.Value;
+        private static object? ConvertValueToJsonFriendly(object? v)
+        {
+            if (v == null) return null;
             switch (v)
             {
                 case string:
@@ -1446,7 +1452,7 @@ public class NodeSetExporter
                 var items = new List<object?>(arr.Length);
                 foreach (var item in arr)
                 {
-                    items.Add(ConvertVariantToJsonFriendly(new Variant(item)));
+                    items.Add(ConvertValueToJsonFriendly(item));
                 }
                 return items;
             }

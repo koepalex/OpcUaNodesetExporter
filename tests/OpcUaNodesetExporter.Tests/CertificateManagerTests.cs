@@ -6,6 +6,28 @@ namespace OpcUaNodesetExporter.Tests;
 public class CertificateManagerTests
 {
     [Fact]
+    public void SecurityConfiguration_UsesDirectoryStoreRoots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "opcua-cert-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var manager = new CertificateManager(NullLogger<CertificateManager>.Instance, root);
+            var security = manager.CreateSecurityConfiguration("TestClient");
+
+            Assert.Equal(Path.Combine(root, "trusted"), security.TrustedPeerCertificates.StorePath);
+            Assert.Equal(Path.Combine(root, "issuers"), security.TrustedIssuerCertificates.StorePath);
+            Assert.False(security.AutoAcceptUntrustedCertificates);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, true);
+            }
+        }
+    }
+
+    [Fact]
     public async Task GetOrCreateApplicationCertificate_ReusesCertificateAndPrivateKey()
     {
         var root = Path.Combine(Path.GetTempPath(), "opcua-cert-test-" + Guid.NewGuid().ToString("N"));

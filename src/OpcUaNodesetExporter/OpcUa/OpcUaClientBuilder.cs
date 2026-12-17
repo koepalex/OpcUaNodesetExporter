@@ -381,7 +381,7 @@ public class OpcUaClientBuilder
             _logger.LogInformation("Selected endpoint requires security ({SecurityPolicy}). Provisioning application certificate...",
                 selectedEndpoint.SecurityPolicyUri);
             _clientCertificate = await certManager.GetOrCreateApplicationCertificateAsync(
-                _applicationName, config.ApplicationUri).ConfigureAwait(false);
+                _applicationName, config.ApplicationUri ?? throw new InvalidOperationException("Application URI is required.")).ConfigureAwait(false);
             using var certificate = Certificate.From(new X509Certificate2(_clientCertificate));
             await config.CertificateManager.UpdateApplicationCertificateAsync(
                 CertificateIdentifier.GetCertificateType(certificate), certificate, ct: cancellationToken).ConfigureAwait(false);
@@ -440,8 +440,9 @@ public class OpcUaClientBuilder
 
     private EndpointDescription SelectBestEndpoint(ArrayOf<EndpointDescription> endpoints)
     {
+        var availableEndpoints = endpoints.ToArray() ?? [];
         // First try to find an endpoint matching the requested security mode
-        var matchingEndpoint = endpoints.ToArray().FirstOrDefault(e =>
+        var matchingEndpoint = availableEndpoints.FirstOrDefault(e =>
             e.SecurityMode == _securityMode &&
             (_securityPolicy == SecurityPolicies.None || e.SecurityPolicyUri == _securityPolicy));
 
@@ -451,7 +452,7 @@ public class OpcUaClientBuilder
         }
 
         // If no match found, try to find any endpoint with the requested security mode
-        matchingEndpoint = endpoints.ToArray().FirstOrDefault(e => e.SecurityMode == _securityMode);
+        matchingEndpoint = availableEndpoints.FirstOrDefault(e => e.SecurityMode == _securityMode);
 
         if (matchingEndpoint != null)
         {
@@ -468,7 +469,7 @@ public class OpcUaClientBuilder
         throw new ServiceResultException(StatusCodes.BadNoMatch, "No suitable endpoint found on server.");
     }
 
-    internal static string GetEffectiveSessionEndpointUrl(Uri requestedEndpointUrl, string discoveredEndpointUrl)
+    internal static string GetEffectiveSessionEndpointUrl(Uri requestedEndpointUrl, string? discoveredEndpointUrl)
     {
         if (!Uri.TryCreate(discoveredEndpointUrl, UriKind.Absolute, out var discoveredEndpointUri))
         {
@@ -520,7 +521,7 @@ public class OpcUaClientBuilder
         return _authMode switch
         {
             AuthenticationMode.Anonymous => new UserIdentity(),
-            AuthenticationMode.UserName => new UserIdentity(_username, System.Text.Encoding.UTF8.GetBytes(_password ?? string.Empty)),
+            AuthenticationMode.UserName => new UserIdentity(_username ?? throw new InvalidOperationException("Username is required."), System.Text.Encoding.UTF8.GetBytes(_password ?? string.Empty)),
             AuthenticationMode.Certificate => _clientCertificate != null
                 ? await UserIdentity.CreateAsync(
                     new CertificateIdentifier { Thumbprint = _clientCertificate.Thumbprint },
@@ -542,7 +543,7 @@ public class OpcUaClientBuilder
             string? applicationUri = null, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(TryGetPrivateKeyCertificate(identifier.Thumbprint));
+            return ValueTask.FromResult(TryGetPrivateKeyCertificate(identifier.Thumbprint ?? string.Empty));
         }
     }
 

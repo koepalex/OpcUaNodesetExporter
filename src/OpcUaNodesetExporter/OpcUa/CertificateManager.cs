@@ -1,4 +1,5 @@
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Opc.Ua.Security.Certificates;
@@ -172,18 +173,25 @@ public class CertificateManager
         {
             var pfxPath = Path.Combine(OwnPrivatePath, $"{thumbprint}.pfx");
             var pfxBytes = certificate.Export(X509ContentType.Pfx);
-            var options = new FileStreamOptions
+            try
             {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None
-            };
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None
+                };
+                if (!OperatingSystem.IsWindows())
+                {
+                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                }
+                await using var stream = new FileStream(pfxPath, options);
+                await stream.WriteAsync(pfxBytes).ConfigureAwait(false);
             }
-            await using var stream = new FileStream(pfxPath, options);
-            await stream.WriteAsync(pfxBytes).ConfigureAwait(false);
+            finally
+            {
+                CryptographicOperations.ZeroMemory(pfxBytes);
+            }
             _logger.LogDebug("Saved private key to: {Path}", pfxPath);
         }
     }
@@ -206,12 +214,12 @@ public class CertificateManager
             TrustedIssuerCertificates = new CertificateTrustList
             {
                 StoreType = CertificateStoreType.Directory,
-                StorePath = IssuerCertsPath
+                StorePath = Path.GetDirectoryName(IssuerCertsPath)
             },
             TrustedPeerCertificates = new CertificateTrustList
             {
                 StoreType = CertificateStoreType.Directory,
-                StorePath = TrustedCertsPath
+                StorePath = Path.GetDirectoryName(TrustedCertsPath)
             },
             RejectedCertificateStore = new CertificateTrustList
             {

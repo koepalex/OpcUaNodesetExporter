@@ -20,7 +20,7 @@ public class AttributeDumpTests
     [Fact]
     public void FromDataValue_BadStatus_RecordsSymbolicName()
     {
-        var dv = new DataValue(StatusCodes.BadAttributeIdInvalid);
+        var dv = DataValue.FromStatusCode(StatusCodes.BadAttributeIdInvalid);
 
         var dump = NodeSetExporter.AttributeDump.FromDataValue(dv);
 
